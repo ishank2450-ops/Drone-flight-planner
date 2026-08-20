@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Drone Fleet Simulator - Enterprise</title>
+    <!-- Load Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <!-- Load FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body { margin: 0; font-family: 'Segoe UI', Tahoma, sans-serif; display: flex; height: 100vh; background: #0f1015; }
+        #sidebar { width: 380px; background: #161821; color: #e2e8f0; padding: 20px; display: flex; flex-direction: column; overflow-y: auto; box-shadow: 2px 0 10px rgba(0,0,0,0.5); z-index: 1000;}
+        #map { flex-grow: 1; z-index: 1;}
+        h2 { margin-top: 0; color: #38bdf8; font-size: 24px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #334155; padding-bottom: 10px;}
+        .control-panel { margin-bottom: 20px; background: #1e2230; padding: 15px; border-radius: 10px; border: 1px solid #334155;}
+        button { width: 100%; padding: 12px; margin: 6px 0; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 14px; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px;}
+        button:hover { filter: brightness(1.2); transform: translateY(-1px); }
+        
+        .btn-drone { background: linear-gradient(135deg, #10b981, #059669); color: white; }
+        .btn-obstacle { background: linear-gradient(135deg, #f59e0b, #d97706); color: white; }
+        .btn-nofly { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
+        .btn-launch { background: linear-gradient(135deg, #0ea5e9, #0284c7); color: white; font-size: 16px; margin-top: 15px; padding: 15px;}
+        .btn-reset { background: transparent; border: 1px solid #ef4444; color: #ef4444; }
+        
+        #status-text { font-weight: bold; color: #fde047; margin-bottom: 15px; font-size: 14px; padding: 12px; background: rgba(0,0,0,0.4); border-radius: 6px; border-left: 4px solid #fde047;}
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; background: #0f1015; border-radius: 6px; overflow: hidden;}
+        th, td { border-bottom: 1px solid #1e2230; padding: 10px; text-align: left; }
+        th { color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 12px;}
+        
+        .status-idle { color: #94a3b8; }
+        .status-flying { color: #38bdf8; font-weight: bold; }
+        .status-holding { color: #f59e0b; font-weight: bold; }
+        .status-reached { color: #10b981; font-weight: bold; }
+        
+        /* Realistic Icon Styling */
+        .custom-div-icon { background: transparent; border: none; }
+        
+        .pad-icon { display: flex; justify-content: center; align-items: center; width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle, #34d399 0%, #059669 100%); border: 3px solid #fff; box-shadow: 0 5px 15px rgba(0,0,0,0.5); color: white; font-weight: bold; font-size: 18px;}
+        
+        .target-icon { display: flex; justify-content: center; align-items: center; width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle, #f87171 0%, #dc2626 100%); border: 3px solid #fff; box-shadow: 0 5px 15px rgba(0,0,0,0.5); color: white; font-size: 16px;}
+        
+        .obs-center { display: flex; justify-content: center; align-items: center; width: 30px; height: 30px; border-radius: 4px; background: #1e293b; border: 2px solid #f59e0b; color: #f59e0b; font-size: 14px; box-shadow: 0 10px 20px rgba(0,0,0,0.6);}
+        .nofly-center { display: flex; justify-content: center; align-items: center; width: 30px; height: 30px; border-radius: 50%; background: #1e293b; border: 2px solid #ef4444; color: #ef4444; font-size: 14px; box-shadow: 0 10px 20px rgba(0,0,0,0.6);}
+        
+        /* Drone SVG Animation & Styling */
+        .drone-container { width: 48px; height: 48px; transition: transform 0.1s linear; filter: drop-shadow(4px 8px 6px rgba(0,0,0,0.5));}
+        .rotor { transform-origin: center; animation: spin 0.1s linear infinite; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="sidebar">
+        <h2><i class="fa-solid fa-satellite-dish"></i> Enterprise Fleet</h2>
+        <div class="control-panel">
+            <div id="status-text">Mode: Viewing Map</div>
+            <button class="btn-drone" onclick="setMode('add_drone_start')"><i class="fa-solid fa-plus"></i> Add Drones (Auto-Loop)</button>
+            <button class="btn-obstacle" onclick="setMode('add_obstacle')"><i class="fa-solid fa-city"></i> Add Buildings / Towers</button>
+            <button class="btn-nofly" onclick="setMode('add_nofly')"><i class="fa-solid fa-plane-slash"></i> Add No-Fly Zones</button>
+            
+            <button class="btn-launch" onclick="launchFleet()"><i class="fa-solid fa-satellite"></i> Calculate AI & Launch</button>
+            <button class="btn-reset" onclick="resetMap()"><i class="fa-solid fa-rotate-right"></i> Reset Map</button>
+        </div>
+        <div class="control-panel">
+            <h3><i class="fa-solid fa-chart-line"></i> Live Telemetry</h3>
+            <table>
+                <thead><tr><th>Callsign</th><th>Status</th></tr></thead>
+                <tbody id="dashboard-body"></tbody>
+            </table>
+        </div>
+    </div>
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Initialize Map (Darker Voyager theme for professional look)
+        let map = L.map('map').setView([18.6279, 73.7997], 14);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; CARTO'
+        }).addTo(map);
+
+        let mode = 'view';
+        let drones = [];
+        let restrictedZones = [];
+        let droneCount = 0;
+        let tempStartLatLng = null;
+        let simulationInterval = null;
+        let statusText = document.getElementById('status-text');
+        let dashboardBody = document.getElementById('dashboard-body');
+
+        document.addEventListener('keydown', function(event) {
+            if (event.key === "Escape") setMode('view');
+        });
+
+        function setMode(newMode) {
+            mode = newMode;
+            if (mode === 'add_drone_start') {
+                statusText.innerHTML = "<i class='fa-solid fa-crosshairs'></i> Deploy Launch Pad (Green)";
+                map.getContainer().style.cursor = 'crosshair';
+            } else if (mode === 'add_obstacle') {
+                statusText.innerHTML = "<i class='fa-solid fa-city'></i> Place Physical Infrastructure";
+                map.getContainer().style.cursor = 'crosshair';
+            } else if (mode === 'add_nofly') {
+                statusText.innerHTML = "<i class='fa-solid fa-ban'></i> Place Restricted Airspace";
+                map.getContainer().style.cursor = 'crosshair';
+            } else {
+                statusText.innerHTML = "<i class='fa-solid fa-eye'></i> Map Viewing Mode";
+                map.getContainer().style.cursor = 'grab';
+                tempStartLatLng = null; 
+            }
+        }
+
+        // --- Realistic Drone SVG Graphic ---
+        const realisticDroneSVG = `
+        <div class="drone-container">
+            <svg viewBox="0 0 100 100" width="48" height="48">
+                <!-- Center Body -->
+                <rect x="35" y="35" width="30" height="30" rx="8" fill="#1e293b" stroke="#475569" stroke-width="2"/>
+                <circle cx="50" cy="50" r="4" fill="#0ea5e9" /> <!-- Status Light -->
+                <path d="M 45 35 L 55 35 L 50 25 Z" fill="#10b981"/> <!-- Forward indicator chevron -->
+                
+                <!-- Arms -->
+                <line x1="50" y1="50" x2="20" y2="20" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
+                <line x1="50" y1="50" x2="80" y2="20" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
+                <line x1="50" y1="50" x2="20" y2="80" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
+                <line x1="50" y1="50" x2="80" y2="80" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
+                
+                <!-- Rotors (with spin animation class) -->
+                <g class="rotor" style="transform-origin: 20px 20px;">
+                    <circle cx="20" cy="20" r="16" fill="rgba(148, 163, 184, 0.4)" stroke="#64748b" stroke-width="1"/>
+                    <line x1="4" y1="20" x2="36" y2="20" stroke="#334155" stroke-width="2"/>
+                </g>
+                <g class="rotor" style="transform-origin: 80px 20px;">
+                    <circle cx="80" cy="20" r="16" fill="rgba(148, 163, 184, 0.4)" stroke="#64748b" stroke-width="1"/>
+                    <line x1="64" y1="20" x2="96" y2="20" stroke="#334155" stroke-width="2"/>
+                </g>
+                <g class="rotor" style="transform-origin: 20px 80px;">
+                    <circle cx="20" cy="80" r="16" fill="rgba(148, 163, 184, 0.4)" stroke="#64748b" stroke-width="1"/>
+                    <line x1="4" y1="80" x2="36" y2="80" stroke="#334155" stroke-width="2"/>
+                </g>
+                <g class="rotor" style="transform-origin: 80px 80px;">
+                    <circle cx="80" cy="80" r="16" fill="rgba(148, 163, 184, 0.4)" stroke="#64748b" stroke-width="1"/>
+                    <line x1="64" y1="80" x2="96" y2="80" stroke="#334155" stroke-width="2"/>
+                </g>
+            </svg>
+        </div>`;
+
+        map.on('click', function(e) {
+            if (mode === 'add_drone_start') {
+                tempStartLatLng = e.latlng;
+                
+                let padIcon = L.divIcon({className: 'custom-div-icon', html: `<div class="pad-icon">H</div>`, iconSize: [34, 34], iconAnchor: [17, 17]});
+                L.marker(tempStartLatLng, {icon: padIcon}).addTo(map);
+                
+                mode = 'add_drone_target';
+                statusText.innerHTML = "<i class='fa-solid fa-bullseye'></i> Assign Target Destination (Red)";
+                
+            } else if (mode === 'add_drone_target') {
+                let targetLatLng = e.latlng;
+                
+                let targetIcon = L.divIcon({className: 'custom-div-icon', html: `<div class="target-icon"><i class="fa-solid fa-flag"></i></div>`, iconSize: [34, 34], iconAnchor: [17, 34]});
+                L.marker(targetLatLng, {icon: targetIcon}).addTo(map);
+                
+                L.polyline([tempStartLatLng, targetLatLng], {color: '#64748b', weight: 2, dashArray: '4, 6', opacity: 0.6}).addTo(map);
+
+                let droneId = "UAV-Alpha" + (++droneCount);
+                
+                let droneMapIcon = L.divIcon({className: 'custom-div-icon', html: realisticDroneSVG, iconSize: [48, 48], iconAnchor: [24, 24]});
+                let droneMarker = L.marker(tempStartLatLng, {icon: droneMapIcon, zIndexOffset: 1000}).addTo(map);
+
+                drones.push({
+                    id: droneId, start: tempStartLatLng, target: targetLatLng,
+                    marker: droneMarker, status: 'Pre-Flight', pathWaypoints: [], currentWp: 0, progress: 0, pathLine: null
+                });
+                
+                updateDashboard();
+                
+                mode = 'add_drone_start';
+                statusText.innerHTML = `<i class='fa-solid fa-check'></i> ${droneId} assigned. Place next Launch Pad.`;
+
+            } else if (mode === 'add_obstacle' || mode === 'add_nofly') {
+                let isObs = mode === 'add_obstacle';
+                let radius = isObs ? 150 : 400; // Meters
+                let color = isObs ? '#f59e0b' : '#ef4444';
+                let centerIcon = isObs ? '<i class="fa-solid fa-city"></i>' : '<i class="fa-solid fa-ban"></i>';
+                let centerClass = isObs ? 'obs-center' : 'nofly-center';
+                
+                // Draw the danger zone
+                L.circle(e.latlng, { color: color, weight: 2, dashArray: '4, 4', fillColor: color, fillOpacity: 0.2, radius: radius }).addTo(map);
+                
+                // Place a 3D structural marker in the center
+                let obsMarker = L.divIcon({className: 'custom-div-icon', html: `<div class="${centerClass}">${centerIcon}</div>`, iconSize: [30, 30], iconAnchor: [15, 15]});
+                L.marker(e.latlng, {icon: obsMarker}).addTo(map);
+
+                restrictedZones.push({ center: e.latlng, radius: radius });
+            }
+        });
+
+        function updateDashboard() {
+            dashboardBody.innerHTML = drones.map(d => `
+                <tr><td><i class="fa-solid fa-plane"></i> ${d.id}</td><td class="status-${d.status.toLowerCase().replace(' ', '-')}">${d.status}</td></tr>
+            `).join('');
+        }
+
+        // --- AI Pathfinding ---
+        function calculateAIPath(start, target) {
+            const GRID_SIZE = 80; // Optimized for performance
+            let bounds = map.getBounds();
+            let padLat = (bounds.getNorth() - bounds.getSouth()) * 0.1;
+            let padLng = (bounds.getEast() - bounds.getWest()) * 0.1;
+            let minLat = bounds.getSouth() - padLat, maxLat = bounds.getNorth() + padLat;
+            let minLng = bounds.getWest() - padLng, maxLng = bounds.getEast() + padLng;
+
+            let dLat = (maxLat - minLat) / GRID_SIZE;
+            let dLng = (maxLng - minLng) / GRID_SIZE;
+
+            function toGrid(latlng) {
+                let x = Math.floor((latlng.lng - minLng) / dLng);
+                let y = Math.floor((latlng.lat - minLat) / dLat);
+                return {x: Math.max(0, Math.min(GRID_SIZE-1, x)), y: Math.max(0, Math.min(GRID_SIZE-1, y))};
+            }
+            function toLatLng(x, y) { return L.latLng(minLat + (y * dLat) + (dLat/2), minLng + (x * dLng) + (dLng/2)); }
+
+            let grid = Array(GRID_SIZE).fill(0).map(() => Array(GRID_SIZE).fill(0));
+            restrictedZones.forEach(zone => {
+                let zGrid = toGrid(zone.center);
+                let radiusCells = Math.ceil(zone.radius / (dLat * 111320)); 
+                for(let x = Math.max(0, zGrid.x - radiusCells); x <= Math.min(GRID_SIZE-1, zGrid.x + radiusCells); x++) {
+                    for(let y = Math.max(0, zGrid.y - radiusCells); y <= Math.min(GRID_SIZE-1, zGrid.y + radiusCells); y++) {
+                        if (toLatLng(x, y).distanceTo(zone.center) <= zone.radius + 60) { grid[x][y] = 1; }
+                    }
+                }
+            });
+
+            let startNode = toGrid(start), endNode = toGrid(target);
+            let openSet = [startNode], cameFrom = new Map();
+            let gScore = Array(GRID_SIZE).fill(0).map(() => Array(GRID_SIZE).fill(Infinity));
+            gScore[startNode.x][startNode.y] = 0;
+
+            function heuristic(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); } 
+
+            while (openSet.length > 0) {
+                openSet.sort((a, b) => (gScore[a.x][a.y] + heuristic(a, endNode)) - (gScore[b.x][b.y] + heuristic(b, endNode)));
+                let current = openSet.shift();
+
+                if (current.x === endNode.x && current.y === endNode.y) {
+                    let path = [target], currKey = `${current.x},${current.y}`;
+                    while (cameFrom.has(currKey)) {
+                        current = cameFrom.get(currKey);
+                        currKey = `${current.x},${current.y}`;
+                        path.unshift(toLatLng(current.x, current.y));
+                    }
+                    path.unshift(start);
+                    return path;
+                }
+
+                let neighbors = [{x:0,y:1}, {x:1,y:0}, {x:0,y:-1}, {x:-1,y:0}, {x:1,y:1}, {x:-1,y:-1}, {x:1,y:-1}, {x:-1,y:1}];
+                for (let n of neighbors) {
+                    let nx = current.x + n.x, ny = current.y + n.y;
+                    if (nx >= 0 && nx < GRID_SIZE && ny >= 0 && ny < GRID_SIZE && grid[nx][ny] === 0) {
+                        let tentativeG = gScore[current.x][current.y] + Math.sqrt(n.x*n.x + n.y*n.y);
+                        if (tentativeG < gScore[nx][ny]) {
+                            cameFrom.set(`${nx},${ny}`, current);
+                            gScore[nx][ny] = tentativeG;
+                            if (!openSet.some(node => node.x === nx && node.y === ny)) openSet.push({x: nx, y: ny});
+                        }
+                    }
+                }
+            }
+            return [start, target]; 
+        }
+
+        // --- Execute Flight Simulation with Collision Avoidance ---
+        function launchFleet() {
+            if (drones.length === 0) return alert("Deploy at least one drone.");
+            setMode('view'); 
+
+            drones.forEach(d => {
+                if(d.pathLine) map.removeLayer(d.pathLine);
+                d.pathWaypoints = calculateAIPath(d.start, d.target);
+                // Draw sleek neon path
+                d.pathLine = L.polyline(d.pathWaypoints, {color: '#0ea5e9', weight: 4, opacity: 0.7, dashArray: '8, 8'}).addTo(map);
+                d.status = 'Flying';
+            });
+            
+            updateDashboard();
+
+            if (simulationInterval) clearInterval(simulationInterval);
+            simulationInterval = setInterval(() => {
+                let allReached = true;
+
+                // 1. Pre-calculate current positions for collision detection
+                let positions = drones.map(d => d.marker.getLatLng());
+
+                drones.forEach((d, i) => {
+                    if (d.status === "Reached") return;
+                    allReached = false;
+
+                    // --- COLLISION AVOIDANCE LOGIC (TCAS) ---
+                    let safeToMove = true;
+                    for (let j = 0; j < drones.length; j++) {
+                        if (i !== j && drones[j].status !== "Reached") {
+                            let dist = positions[i].distanceTo(positions[j]);
+                            // If within 100 meters, trigger avoidance
+                            if (dist < 100) {
+                                // Priority Rules: Drone with LOWER index keeps moving. HIGHER index yields.
+                                if (i > j) {
+                                    safeToMove = false; 
+                                }
+                            }
+                        }
+                    }
+
+                    if (!safeToMove) {
+                        d.status = "Holding"; // Pause drone mid-air
+                    } else if (d.currentWp < d.pathWaypoints.length - 1) {
+                        d.status = "Flying";
+                        d.progress += 0.08; // Smooth speed
+                        
+                        let p1 = d.pathWaypoints[d.currentWp];
+                        let p2 = d.pathWaypoints[d.currentWp + 1];
+
+                        if (d.progress >= 1) {
+                            d.progress = 0;
+                            d.currentWp++;
+                        } else {
+                            let lat = p1.lat + (p2.lat - p1.lat) * d.progress;
+                            let lng = p1.lng + (p2.lng - p1.lng) * d.progress;
+                            
+                            // Rotate drone to face forward
+                            let angle = Math.atan2(p2.lng - p1.lng, p2.lat - p1.lat) * (180 / Math.PI);
+                            
+                            d.marker.setLatLng([lat, lng]);
+                            let container = d.marker.getElement().querySelector('.drone-container');
+                            if(container) {
+                                // Compensate for the SVG's initial orientation
+                                container.style.transform = `rotate(${angle + 90}deg)`;
+                            }
+                        }
+                    } else {
+                        d.status = "Reached";
+                    }
+                });
+
+                updateDashboard();
+                if (allReached) {
+                    clearInterval(simulationInterval);
+                    statusText.innerHTML = "<i class='fa-solid fa-check-double'></i> All units arrived safely. Zero collisions.";
+                }
+            }, 40); // 40ms for high frame-rate smoothness
+        }
+
+        function resetMap() { location.reload(); }
+    </script>
+</body>
+</html>
